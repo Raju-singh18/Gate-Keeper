@@ -11,5 +11,4 @@ public class ApiManagementServiceApplication {
 
 		SpringApplication.run(ApiManagementServiceApplication.class, args);
 	}
-
 }

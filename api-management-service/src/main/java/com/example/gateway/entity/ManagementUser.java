@@ -5,6 +5,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "management_users")
 @Getter
@@ -27,4 +29,6 @@ public class ManagementUser {
     private String username;
     private String passwordHash;
     private boolean enabled;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

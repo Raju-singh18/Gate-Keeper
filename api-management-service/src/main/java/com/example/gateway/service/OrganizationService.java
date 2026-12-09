@@ -3,6 +3,7 @@ package com.example.gateway.service;
 import com.example.gateway.dto.requestDto.OrganizationRequest;
 import com.example.gateway.dto.requestDto.OrganizationStatusRequest;
 import com.example.gateway.dto.requestDto.TenantAdminRequest;
+import com.example.gateway.dto.requestDto.TenantOrganizationRequest;
 import com.example.gateway.dto.responseDto.OrganizationResponse;
 import com.example.gateway.dto.responseDto.TenantAdminResponse;
 import com.example.gateway.entity.ManagementUser;
@@ -29,14 +30,18 @@ public class OrganizationService {
     private final ManagementUserRepository managementUserRepository;
 private final RoleRepository roleRepository;
 private final PasswordEncoder passwordEncoder;
+private final TenantContext tenantContext;
+private final AuditService auditService;
 
 public OrganizationService(OrganizationRepository organizationRepository,
                            ManagementUserRepository managementUserRepository,
-                           RoleRepository roleRepository, PasswordEncoder passwordEncoder){
+                           RoleRepository roleRepository, PasswordEncoder passwordEncoder, TenantContext tenantContext, AuditService auditService){
     this.organizationRepository=organizationRepository;
     this.managementUserRepository=managementUserRepository;
     this.roleRepository=roleRepository;
     this.passwordEncoder=passwordEncoder;
+    this.tenantContext=tenantContext;
+    this.auditService=auditService;
 }
 
 @Transactional
@@ -179,6 +184,32 @@ public OrganizationResponse create(OrganizationRequest request){
         managementUserRepository.delete(user);
     }
 
+    @Transactional(readOnly = true)
+    public OrganizationResponse getOwnOrganization() {
+        return OrganizationResponse.from(tenantContext.getOrganization());
+    }
+
+    @Transactional
+    public OrganizationResponse updateOwnOrganization(TenantOrganizationRequest request) {
+        long startedAt = System.nanoTime();
+
+        Organization organization = tenantContext.getOrganization();
+
+        if(!organization.getName().equalsIgnoreCase(request.getName())
+                && organizationRepository.existsByNameIgnoreCase(request.getName())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Organization name already exists");
+        }
+
+        organization.setName(request.getName());
+        organization.setUpdatedAt(LocalDateTime.now());
+
+        auditService.record(organization, "UPDATE_OWN_ORGANIZATION",
+                "ORGANIZATION", organization.getId().toString(), startedAt,
+                "Tenant updated its organization name");
+
+        return OrganizationResponse.from(organization);
+    }
+
     private ManagementUser getTenantAdminEntity(Long organizationId) {
         getOrganization(organizationId);
         return managementUserRepository.findByOrganizationId(organizationId)
@@ -209,5 +240,6 @@ private void checkUnique(String name, String slug, Long currentId){
         }
     }
 }
+
 
 }

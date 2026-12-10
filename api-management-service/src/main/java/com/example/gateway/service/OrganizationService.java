@@ -10,6 +10,7 @@ import com.example.gateway.entity.ManagementUser;
 import com.example.gateway.entity.Organization;
 import com.example.gateway.entity.OrganizationStatus;
 import com.example.gateway.entity.Role;
+import com.example.gateway.event.GatewayConfigurationEventService;
 import com.example.gateway.exception.ApiException;
 import com.example.gateway.repository.ManagementUserRepository;
 import com.example.gateway.repository.OrganizationRepository;
@@ -32,16 +33,20 @@ private final RoleRepository roleRepository;
 private final PasswordEncoder passwordEncoder;
 private final TenantContext tenantContext;
 private final AuditService auditService;
+private final GatewayConfigurationEventService configurationEventService;
 
 public OrganizationService(OrganizationRepository organizationRepository,
                            ManagementUserRepository managementUserRepository,
-                           RoleRepository roleRepository, PasswordEncoder passwordEncoder, TenantContext tenantContext, AuditService auditService){
+                           RoleRepository roleRepository, PasswordEncoder passwordEncoder,
+                           TenantContext tenantContext, AuditService auditService,
+                           GatewayConfigurationEventService configurationEventService){
     this.organizationRepository=organizationRepository;
     this.managementUserRepository=managementUserRepository;
     this.roleRepository=roleRepository;
     this.passwordEncoder=passwordEncoder;
     this.tenantContext=tenantContext;
     this.auditService=auditService;
+    this.configurationEventService=configurationEventService;
 }
 
 @Transactional
@@ -58,6 +63,10 @@ public OrganizationResponse create(OrganizationRequest request){
     organization.setUpdatedAt(LocalDateTime.now());
 
     organizationRepository.save(organization);
+
+    auditService.record(organization, "CREATE_ORGANIZATION", "ORGANIZATION",
+            organization.getId().toString(), startedAt,
+            "Organization created in PENDING status");
 
     return OrganizationResponse.from(organization);
 
@@ -90,6 +99,13 @@ public OrganizationResponse create(OrganizationRequest request){
         organization.setSlug(request.getSlug());
         organization.setUpdatedAt(LocalDateTime.now());
 
+        auditService.record(organization, "UPDATE_ORGANIZATION",
+                "ORGANIZATION", id.toString(), startedAt,
+                "Organization name and slug updated");
+
+        configurationEventService.publish("ORGANIZATION_UPDATED",
+                organization.getId(), null, null);
+
         return OrganizationResponse.from(organization);
     }
 
@@ -107,6 +123,13 @@ public OrganizationResponse create(OrganizationRequest request){
         organization.setStatus(request.getStatus());
         organization.setUpdatedAt(LocalDateTime.now());
 
+        auditService.record(organization, "CHANGE_ORGANIZATION_STATUS",
+                "ORGANIZATION", id.toString(),
+                startedAt, "Status changed to " + request.getStatus());
+
+        configurationEventService.publish("ORGANIZATION_" + request.getStatus(),
+                organization.getId(), null, null);
+
         return OrganizationResponse.from(organization);
     }
 
@@ -119,6 +142,13 @@ public OrganizationResponse create(OrganizationRequest request){
         organization.setStatus(OrganizationStatus.DELETED);
         organization.setDeletedAt(LocalDateTime.now());
         organization.setUpdatedAt(LocalDateTime.now());
+
+        auditService.record(organization, "DELETE_ORGANIZATION",
+                "ORGANIZATION", id.toString(), startedAt,
+                "Organization soft-deleted");
+
+        configurationEventService.publish("ORGANIZATION_DELETED",
+                organization.getId(), null, null);
     }
 
     @Transactional
@@ -149,6 +179,10 @@ public OrganizationResponse create(OrganizationRequest request){
         user.setUpdatedAt(LocalDateTime.now());
         managementUserRepository.save(user);
 
+        auditService.record(organization, "CREATE_TENANT_ADMIN",
+                "MANAGEMENT_USER", user.getId().toString(),
+                startedAt, "Tenant administrator created");
+
         return TenantAdminResponse.from(user);
     }
 
@@ -172,6 +206,10 @@ public OrganizationResponse create(OrganizationRequest request){
         user.setEnabled(request.isEnabled());
         user.setUpdatedAt(LocalDateTime.now());
 
+        auditService.record(user.getOrganization(), "UPDATE_TENANT_ADMIN",
+                "MANAGEMENT_USER", user.getId().toString(), startedAt,
+                "Tenant administrator updated");
+
         return TenantAdminResponse.from(user);
     }
 
@@ -180,6 +218,10 @@ public OrganizationResponse create(OrganizationRequest request){
         long startedAt = System.nanoTime();
 
         ManagementUser user = getTenantAdminEntity(organizationId);
+
+        auditService.record(user.getOrganization(), "DELETE_TENANT_ADMIN",
+                "MANAGEMENT_USER", user.getId().toString(), startedAt,
+                "Tenant administrator deleted");
 
         managementUserRepository.delete(user);
     }
